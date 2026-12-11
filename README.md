@@ -1,192 +1,200 @@
-# Edge Rust AdBlocker
+# Rust Adblock
 
-**Hafif, Rust-WASM tabanlı reklam engelleyici Microsoft Edge eklentisi.**
+**Lightweight, Rust-WASM based ad-blocker extension for Chrome/Edge (MV3).**
 
-YouTube, Twitch ve Amazon Prime Video'daki video içine gömülü reklamları dahil,
-tüm reklamları minimum RAM tüketimiyle engeller.
+Blocks all ads on all sites including:
+- YouTube video ads (pre-rolls, mid-rolls, overlays)
+- Twitch/PrimeVideo HLS stream ads
+- Popups, overlays, and notification permission prompts
+- Turkish-language permission overlays ("İzin Ver" / "Daha Sonra")
 
 ---
 
-## 🎯 Hızlı Kurulum
+## 🎯 Quick Install
 
-### Chrome/Edge Ücretsiz Kurulum
+### Chrome/Edge Free Installation
 
-1. Tarayıcınızda `chrome://extensions/` adresine gidin
-2. "Geliştirici modunu" açın
-3. **Aşağıdaki butondan indir** ve paket ekleyin:
+1. Go to `chrome://extensions/` (or `edge://extensions/`)
+2. Turn on **"Developer mode"**
+3. Click **"Load unpacked"** and select the extracted folder
 
 [![Download Extension](https://img.shields.io/badge/📥-Download-Extensions-blue?logo=github&labelColor=555)](https://github.com/EbuCehil-dev/rust-adblocker-/releases/latest)
 
 ---
 
-## 📦 GitHub’dan İndir
+## 📦 Download from GitHub
 
-### Otomatik kurulum (PowerShell):
+### Automatic installation (PowerShell):
 
 ```powershell
-# Sadece tek komutla kurun:
+# Download and install in one command:
 cd $env:TEMP
 Invoke-WebRequest -Uri "https://github.com/EbuCehil-dev/rust-adblocker-/releases/latest/download/rust-adblock-extension.zip" -OutFile "adblock.zip"
 Expand-Archive -Path "adblock.zip" -DestinationPath "rust-adblock" -Force
-start chrome "chrome://extensions/" # Klasör seçin
+start chrome "chrome://extensions/" # Select the folder
 ```
 
-### Manuel kurulum:
+### Manual installation:
 
-1. ZIP dosyasını indir: https://github.com/EbuCehil-dev/rust-adblocker-/releases/latest
-2. İçeriği çıkar
-3. `extension/` klasörünü chrome://extensions/ üzerinden "Paket ekle"
-
----
-
-## 📖 Kurulum Talimatları (Detaylı)
-
-### Sürüm 0.1.0
-
-| Adım | Açıklama |
-|------|----------|
-| 1 | `chrome://extensions/` ya da `edge://extensions/` aç |
-| 2 | Üst sağda **"Geliştirici modunu"** aç |
-| 3 | **"Paket ekle"** butonuna tıkla |
-| 4 | İndirdiğin ZIP'i çıkart ve `extension/` klasörünü seç |
+1. Download the ZIP: https://github.com/EbuCehil-dev/rust-adblocker-/releases/latest
+2. Extract the contents
+3. Go to `chrome://extensions/` → Enable "Developer mode" → "Load unpacked"
+4. Select the **extracted folder** (not a subfolder)
 
 ---
 
-## 🦊 Firefox Alternatifi
+## 📖 Installation Instructions
 
-Firefox Web Store'da ücretsiz olarak da yayınlanacaktır:
-- https://addons.mozilla.org/en-US/firefox/addon/rust-adblock/
+| Step | Action |
+|------|--------|
+| 1 | Open `chrome://extensions/` or `edge://extensions/` |
+| 2 | Enable **"Developer mode"** in the top-right |
+| 3 | Click **"Load unpacked"** |
+| 4 | Select the extracted extension folder |
 
 ---
 
-## 🏷️ Yayın Bilgileri
+## 🏷️ Version Info
 
-| Bilgi | Değer |
-|-------|-------|
-| **Versiyon** | 0.1.0 |
-| **Tür** | Web Extension (MV3) |
+| Property | Value |
+|----------|-------|
+| **Version** | 0.2.0 |
+| **Type** | Web Extension (MV3) |
 | **Platform** | Chrome, Edge (Chromium) |
-| **Sıkıştır** | Rust + WebAssembly |
-| **Boyut** | ~100 KB (WASM + JS) |
-| **Yerel Dil** | Türkçe, İngilizce |
+| **Engine** | Rust → WebAssembly |
+| **Size** | ~100 KB (WASM + JS) |
+| **Languages** | Turkish, English |
 
 ---
 
-## 📊 Özellikler
+## 📊 Features
 
-| Özellik | Detay |
-|---|---|
-| **Motor** | Rust (WASM) — `adblock-engine` crate |
-| **Video içi reklam** | YouTube player ads, Twitch SSAI, Amazon Prime Video |
-| **HLS ad-stripping** | `.m3u8` manifest'lerinden reklam segmentlerini keser |
-| **Lazy loading** | Yalnızca hedef sitelerde WASM yüklenir (~15-30 MB) |
-| **RAM (pasif)** | ~5 MB (sadece service worker) |
-| **RAM (aktif)** | ~20-40 MB (video sitesi açıkken) |
-| **Manifest** | V3 (Chrome/Edge uyumlu) |
+| Feature | Details |
+|---------|---------|
+| **Engine** | Rust (WASM) — `adblock-engine` crate |
+| **Video ads** | YouTube, Twitch SSAI, Amazon Prime Video |
+| **HLS ad-stripping** | Removes reklam segments from `.m3u8` manifests |
+| **All-site blocking** | Works on ANY website (Twitter, news, forums, etc.) |
+| **Popup/overlay blocker** | Blocks popups and permission overlays |
+| **Notification blocker** | Prevents "İzin Ver"/"Daha Sonra" dialogs |
+| **Lazy loading** | WASM only loads on video sites (~15-30 MB) |
+| **RAM (idle)** | ~5 MB (just service worker) |
+| **RAM (video site)** | ~20-40 MB (WASM loaded) |
+| **Manifest** | V3 (Chrome/Edge compatible) |
 
 ---
 
-## 🧪 Test Sonuçları
+## 🧪 Test Results
 
 ```
-running 4 tests
-✓ test_basic_domain_rule
+running 15 tests
+✓ test_host_anchored_domain
+✓ test_plain_domain_rule
+✓ test_subdomain_star_host
+✓ test_host_with_path
 ✓ test_wildcard_rule
+✓ test_start_anchored_rule
+✓ test_caret_boundary
+✓ test_resource_type_option_kept
+✓ test_domain_option_skipped
+✓ test_third_party_option_skipped
+✓ test_cosmetic_and_whitelist_skipped
+✓ test_open_tail
+✓ test_real_easylist_style_rules
 ✓ test_hls_strip
 ✓ test_youtube_strip
 
-test result: ok. 4 passed; 0 failed
+test result: ok. 15 passed; 0 failed
 ```
 
 ---
 
-## ⚙️ Proje Yapısı
+## ⚙️ Project Structure
 
 ```
 edge-rust-adblocker/
-├── wasm-engine/              ← Rust WASM modülü
+├── wasm-engine/              ← Rust WASM module
 │   ├── Cargo.toml
 │   └── src/
-│       ├── lib.rs            ← AdBlockEngine, WASM export'ları
+│       ├── lib.rs            ← AdBlockEngine, WASM exports
 │       ├── hls.rs            ← Twitch/Amazon HLS playlist parser
-│       ├── youtube.rs        ← YouTube player JSON temizleyici
-│       └── rules.rs          ← Kural parse / yönetim
+│       ├── youtube.rs        ← YouTube player JSON cleaner
+│       └── rules.rs          ← Rule parsing
 ├── extension/
-│   ├── manifest.json         ← MV3 manifest
-│   ├── background.js         ← Service worker (DNR kuralları, kural güncelleme)
-│   ├── content.js            ← URL kontrolü, lazy WASM load, IPC köprüsü
-│   ├── injected.js           ← Sayfa içine inject edilen script (fetch/XHR hook)
-│   ├── options.html          ← Ayarlar sayfası
+│   ├── manifest.json         ← MV3 manifest (<all_urls> matches)
+│   ├── background.js         ← Service worker (DNR rules, updates)
+│   ├── content.js            ← URL check, lazy WASM load, IPC
+│   ├── injected.js           ← Page script (fetch/XHR hooks, pop-up blocking)
+│   ├── options.html          ← Options page
 │   ├── options.js
-│   └── assets/               ← Build çıktısı (WASM binary + JS glue)
-├── build.mjs                 ← Build pipeline
-├── package.json
+│   └── assets/               ← Build output (WASM + JS glue)
+├── wasm-smoke-test.mjs       ← Node.js smoke test
 └── README.md
 ```
 
 ---
 
-## 🔧 Derleme (Build)
+## 🔧 Build
 
 ```bash
-# 1. WASM modülünü derle
+# 1. Build the WASM module
 cd wasm-engine
-wasm-pack build --target web --release --out-dir ../extension/assets
+"C:\Users\Admin\.cargo\bin\wasm-pack.exe" build --target web --release --out-dir ../extension/assets
 
-# 2. Eklentiyi Edge'e yükle
+# 2. Load extension in Edge
 #    edge://extensions/ → "Developer mode" → "Load unpacked"
-#    → edge-rust-adblocker/extension/ dizinini seç
+#    → extension/ folder
 ```
 
 ---
 
-## 📈 RAM Bütçesi
+## 📈 Memory Budget
 
-| Durum | Ek RAM |
-|-------|--------|
-| Normal site (WASM pasif) | ~5 MB |
-| YouTube (WASM aktif) | ~20-30 MB |
-| Twitch (WASM aktif) | ~20-30 MB |
-| Sekme gizli (WASM serbest) | ~5 MB |
+| State | Extra RAM |
+|-------|-----------|
+| Any site (WASM inactive) | ~5 MB |
+| YouTube (WASM active) | ~20-30 MB |
+| Twitch (WASM active) | ~20-30 MB |
+| Tab hidden (WASM released) | ~5 MB |
 
 ---
 
-## 🚀 Geliştirme
+## 🚀 Development
 
-### Gereksinimler
+### Requirements
 
-| Araç | Versiyon | Kurulum |
-|---|---|---|
-| Rust + cargo | 1.70+ | `rustup` veya `choco install rust` |
+| Tool | Version | Install |
+|------|---------|---------|
+| Rust + cargo | 1.70+ | `rustup` or `choco install rust` |
 | wasm32 target | — | `rustup target add wasm32-unknown-unknown` |
 | wasm-pack | 0.12+ | `cargo install wasm-pack` |
 | Node.js | 18+ | `winget install Node.js.NodeLTS` |
 
 ```bash
-# Test et
+# Run tests
 cd wasm-engine && cargo test
 
-# Yeniden derle
+# Build extension
 node build.mjs
 ```
 
 ---
 
-## 📜 Lisans
+## 📜 License
 
-**MIT** — İstediğin gibi kullan, değiştir, dağıt.
+**MIT** — Use, modify, and distribute freely.
 
 ---
 
-## 📫 İletişim
+## 📫 Support
 
 - **GitHub Issues**: https://github.com/EbuCehil-dev/rust-adblocker-/issues
-- **Sorun**: YouTube video aç → reklam segmentleri atlanır
-- **Sorun**: Twitch live kanal aç → SSAI ad'lar temizlenir
-- **Sorun**: Normal site → WASM yüklenmez, RAM sabittir
+- **Issue**: YouTube video → ad segments skipped
+- **Issue**: Twitch live → SSAI ads stripped
+- **Issue**: Any site → WASM not loaded, RAM unchanged
 
 ---
 
-## 🙏 Teşekkür
+## 🙏 Credits
 
-[`easylist`](https://github.com/easylist/easylist) tarafından sağlanan filter list'leri kullanılmaktadır.
+Uses filter lists from [`easylist`](https://github.com/easylist/easylist) and [`easylistturkish`](https://github.com/easylist/easylistturkish).

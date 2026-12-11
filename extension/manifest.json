@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Rust Adblock",
-  "version": "0.1.0",
-  "description": "Lightweight Rust-WASM ad-blocker. Blocks embedded video ads on YouTube, Twitch, and Amazon Prime Video with minimal memory impact.",
+  "version": "0.2.0",
+  "description": "Lightweight Rust-WASM ad-blocker. Blocks embedded video ads on YouTube, Twitch, Amazon Prime Video with minimal memory impact. Works on ALL sites.",
   "icons": {
     "16": "assets/icon16.png",
     "48": "assets/icon48.png",
@@ -29,49 +29,13 @@
   ],
   "content_scripts": [
     {
-      "matches": [
-        "*://youtube.com/*",
-        "*://www.youtube.com/*",
-        "*://m.youtube.com/*",
-        "*://music.youtube.com/*",
-        "*://twitch.tv/*",
-        "*://www.twitch.tv/*",
-        "*://m.twitch.tv/*",
-        "*://amazon.com/*",
-        "*://www.amazon.com/*",
-        "*://amazon.co.jp/*",
-        "*://www.amazon.co.jp/*",
-        "*://amazon.de/*",
-        "*://www.amazon.de/*",
-        "*://amazon.co.uk/*",
-        "*://www.amazon.co.uk/*",
-        "*://primevideo.com/*",
-        "*://www.primevideo.com/*"
-      ],
+      "matches": ["<all_urls>"],
       "js": ["content.js"],
       "run_at": "document_start",
       "all_frames": true
     },
     {
-      "matches": [
-        "*://youtube.com/*",
-        "*://www.youtube.com/*",
-        "*://m.youtube.com/*",
-        "*://music.youtube.com/*",
-        "*://twitch.tv/*",
-        "*://www.twitch.tv/*",
-        "*://m.twitch.tv/*",
-        "*://amazon.com/*",
-        "*://www.amazon.com/*",
-        "*://amazon.co.jp/*",
-        "*://www.amazon.co.jp/*",
-        "*://amazon.de/*",
-        "*://www.amazon.de/*",
-        "*://amazon.co.uk/*",
-        "*://www.amazon.co.uk/*",
-        "*://primevideo.com/*",
-        "*://www.primevideo.com/*"
-      ],
+      "matches": ["<all_urls>"],
       "js": ["injected.js"],
       "run_at": "document_start",
       "all_frames": true,
@@ -91,5 +55,5 @@
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'"
   },
-  "minimum_chrome_version": "109"
+  "minimum_chrome_version": "111"
 }

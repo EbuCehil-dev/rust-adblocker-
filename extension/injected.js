@@ -1,324 +1,292 @@
 /**
- * injected.js — Runs in the page's MAIN WORLD.
+ * injected.js — Runs in the page's MAIN WORLD (manifest "world": "MAIN").
  *
- * This script is injected by content.js (isolated world) into the page's
- * own JavaScript context. It hooks `window.fetch` and `XMLHttpRequest`
- * to intercept network requests and video player data BEFORE the page's
- * own code processes them.
+ * IMPORTANT: chrome.* APIs do NOT exist in the main world. All extension
+ * communication happens through window.postMessage with content.js, which
+ * relays to the WASM engine.
  *
- * Communication with the content script happens via window.postMessage:
- *   injected.js  ──►  content.js  ──►  WASM engine
- *   (page world)      (isolated)      (extension)
+ * Responsibilities:
+ *  1. Block Notification permission prompts ("İzin Ver" / "Daha Sonra" traps)
+ *  2. Block window.open popup abuse
+ *  3. Trap window.ytInitialPlayerResponse and strip ad fields synchronously
+ *     BEFORE YouTube's player code reads it
+ *  4. Filter fetch() responses for HLS playlists (.m3u8) and YouTube player
+ *     JSON through the WASM engine (stripHlsAds / stripYouTubeAds)
  *
- * Memory note:
- *   - This script is ~3 KB. It runs on every target page.
- *   - It does NOT load the WASM engine itself.
- *   - Peak extra RAM: ~0 MB (just the script + a small request queue).
+ * Memory note: ~3 KB of code, one small Map for in-flight requests. No WASM
+ * in this world — the engine lives in the content script's isolated world.
  */
 
-// ── Configuration ────────────────────────────────────────────────────────
+// ── Constants ─────────────────────────────────────────────────────────────
+const MSG_SOURCE  = 'rustadblock-injected';
+const CONTENT_SRC = 'rustadblock-content';
 
-const MSG_SOURCE   = 'rustadblock-injected';
-const CONTENT_SRC  = 'rustadblock-content';
+// ── State ──────────────────────────────────────────────────────────────────
 
-// Flag: has the content script acknowledged us?
 let contentReady = false;
+let deactivated = false;
+let nextRequestId = 1;
+const pendingRequests = new Map(); // requestId → {resolve, timer}
 
-// ── Message listener from content.js ───────────────────────────────────
+// Saved originals for deactivation
+let savedOriginalOpen = null;
+let savedRequestPermission = null;
+let savedPermissionGetter = null;
+
+// ── Messaging bridge ───────────────────────────────────────────────────────
 
 window.addEventListener('message', (event) => {
   if (event.source !== window) return;
-  if (!event.data || event.data.source !== CONTENT_SRC) return;
+  const data = event.data;
+  if (!data || data.source !== CONTENT_SRC) return;
 
-  switch (event.data.type) {
-    case 'READY':
-      contentReady = true;
-      break;
+  if (data.type === 'READY') {
+    contentReady = true;
+    if (data.payload && data.payload.enabled === false && !deactivated) {
+      deactivate();
+    }
+    return;
+  }
 
-    case 'FETCH_BLOCK':
-      // Abort the fetch request identified by requestId.
-      const { requestId } = event.data.payload;
-      const entry = requestRegistry.get(requestId);
-      if (entry) {
-        entry.abortController.abort();
-        requestRegistry.delete(requestId);
-      }
-      break;
-
-    case 'XHR_ABORT':
-      const { xhrId } = event.data.payload;
-      const xhrEntry = xhrRegistry.get(xhrId);
-      if (xhrEntry) {
-        xhrEntry.xhr.abort();
-        xhrRegistry.delete(xhrId);
-      }
-      break;
-
-    case 'YT_RESPONSE_CLEAN':
-      handleYouTubeCleanResponse(event.data.payload);
-      break;
-
-    case 'HLS_CLEAN':
-      handleHlsCleanResponse(event.data.payload);
-      break;
-
-    default:
-      break;
+  if (data.type === 'CHECK_URL_RESULT' || data.type === 'PROCESS_TEXT_RESULT') {
+    const entry = pendingRequests.get(data.payload?.requestId);
+    if (entry) {
+      clearTimeout(entry.timer);
+      pendingRequests.delete(data.payload.requestId);
+      entry.resolve(data.payload);
+    }
   }
 });
 
-// ── Fetch hook ─────────────────────────────────────────────────────────
+function askContent(type, payload, timeoutMs = 2000) {
+  return new Promise((resolve) => {
+    const requestId = nextRequestId++;
+    const timer = setTimeout(() => {
+      pendingRequests.delete(requestId);
+      resolve(null); // timeout → caller falls back to untouched data
+    }, timeoutMs);
 
-const requestRegistry = new Map(); // requestId → { abortController }
-let nextRequestId = 1;
+    pendingRequests.set(requestId, { resolve, timer });
+
+    try {
+      window.postMessage({ source: MSG_SOURCE, type, payload: { ...payload, requestId } }, '*');
+    } catch (e) {
+      clearTimeout(timer);
+      pendingRequests.delete(requestId);
+      resolve(null);
+    }
+  });
+}
+
+// ── Notification permission blocking ───────────────────────────────────────
+
+function blockNotificationPermission() {
+  try {
+    if (typeof Notification === 'undefined') return;
+
+    // Static property: Notification.permission → always "denied"
+    try {
+      savedPermissionGetter = Object.getOwnPropertyDescriptor(Notification, 'permission');
+      Object.defineProperty(Notification, 'permission', {
+        get: () => 'denied',
+        configurable: true,
+      });
+    } catch (_) { /* older engines: property may be non-configurable */ }
+
+    // Instance method: Notification.requestPermission() → "denied"
+    const stubbed = function requestPermission(callback) {
+      console.debug('[rustadblock] Notification permission request denied');
+      if (typeof callback === 'function') {
+        try { callback('denied'); } catch (_) {}
+      }
+      return Promise.resolve('denied');
+    };
+    try {
+      savedRequestPermission = Object.getOwnPropertyDescriptor(Notification, 'requestPermission');
+      Object.defineProperty(Notification, 'requestPermission', {
+        value: stubbed,
+        writable: true,
+        configurable: true,
+      });
+    } catch (_) {
+      Notification.requestPermission = stubbed;
+    }
+  } catch (e) { /* never break the page over this */ }
+}
+
+// ── Popup blocking ─────────────────────────────────────────────────────────
+
+function blockWindowOpen() {
+  savedOriginalOpen = window.open;
+  window.open = function blockedOpen(url, name, features) {
+    console.debug('[rustadblock] window.open blocked:', url);
+    return null;
+  };
+  // Preserve toString so naive scripts can't detect the hook.
+  try {
+    window.open.toString = () => savedOriginalOpen.toString();
+  } catch (_) {}
+}
+
+// Undo all hooks (extension was disabled while the page is open).
+function deactivate() {
+  deactivated = true;
+  try {
+    if (savedOriginalOpen) window.open = savedOriginalOpen;
+    if (savedRequestPermission) {
+      Object.defineProperty(Notification, 'requestPermission', savedRequestPermission);
+    }
+    if (savedPermissionGetter) {
+      Object.defineProperty(Notification, 'permission', savedPermissionGetter);
+    } else {
+      delete Notification.permission;
+    }
+    // Restore the native fetch.
+    window.fetch = originalFetch;
+    // Remove the ytInitialPlayerResponse trap; re-expose the stripped value.
+    try {
+      const value = window.ytInitialPlayerResponse;
+      delete window.ytInitialPlayerResponse;
+      if (value !== undefined) window.ytInitialPlayerResponse = value;
+    } catch (_) {}
+  } catch (_) {}
+}
+
+// ── YouTube player response trap (synchronous, before player reads it) ────
+
+const YT_AD_FIELDS = ['adPlacements', 'playerAds', 'adSlots'];
+
+function stripYouTubeResponseObject(obj) {
+  try {
+    for (const field of YT_AD_FIELDS) delete obj[field];
+    if (obj.playerConfig && typeof obj.playerConfig === 'object') {
+      delete obj.playerConfig.adPlacements;
+    }
+    if (Array.isArray(obj.streamingAdaptiveFormats)) {
+      obj.streamingAdaptiveFormats = obj.streamingAdaptiveFormats.filter(
+        (f) => !(f.url || '').includes('&adformat=')
+      );
+    }
+  } catch (_) {}
+  return obj;
+}
+
+function trapYouTubePlayerResponse() {
+  try {
+    let stored = window.ytInitialPlayerResponse;
+
+    if (stored && typeof stored === 'object') {
+      stripYouTubeResponseObject(stored);
+    }
+
+    Object.defineProperty(window, 'ytInitialPlayerResponse', {
+      configurable: true,
+      get() { return stored; },
+      set(value) {
+        if (value && typeof value === 'object') {
+          const hadAds = YT_AD_FIELDS.some((f) => value[f] !== undefined);
+          stripYouTubeResponseObject(value);
+          if (hadAds) console.debug('[rustadblock] ytInitialPlayerResponse ad fields stripped');
+        }
+        stored = value;
+      },
+    });
+  } catch (e) { /* window property not configurable — page unaffected */ }
+}
+
+// ── HLS / YouTube fetch response filtering ─────────────────────────────────
 
 const originalFetch = window.fetch;
-window.fetch = function patchedFetch(input, init) {
-  // Build the URL string for checking.
-  let url;
-  if (typeof input === 'string') {
-    url = input;
-  } else if (input instanceof URL) {
-    url = input.toString();
-  } else if (input instanceof Request) {
-    url = input.url;
-  } else {
-    // Non-URL input (Blob, etc.) — let it pass.
-    return originalFetch.apply(this, arguments);
+
+function looksLikeHlsRequest(url) {
+  return /\.m3u8/i.test(url) || /\/manifest/i.test(url);
+}
+
+function looksLikeYouTubeDataRequest(url) {
+  return /youtubei\/v1\/player/i.test(url) || /\/player\?/i.test(url);
+}
+
+function isPlaylistText(text) {
+  return typeof text === 'string' && text.includes('#EXTM3U');
+}
+
+function isLikelyJsonPlayerResponse(text) {
+  if (typeof text !== 'string' || text.length < 2 || text[0] !== '{') return false;
+  return text.includes('adPlacements') || text.includes('playerAds') ||
+         text.includes('adSlots') || text.includes('adSettings');
+}
+
+function cloneResponseWithText(original, text) {
+  const headers = new Headers(original.headers);
+  if (!headers.has('content-length')) {
+    // Some CDNs need an updated length; harmless when absent.
+  }
+  return new Response(text, {
+    status: original.status,
+    statusText: original.statusText,
+    headers,
+  });
+}
+
+window.fetch = async function patchedFetch(input, init) {
+  let url = '';
+  try {
+    if (typeof input === 'string') url = input;
+    else if (input instanceof URL) url = input.href;
+    else if (input && typeof input.url === 'string') url = input.url;
+  } catch (_) { url = ''; }
+
+  const response = await originalFetch.call(this, input, init);
+
+  try {
+    if (!response.ok) return response;
+
+    const isHls = looksLikeHlsRequest(url);
+    const isYt  = looksLikeYouTubeDataRequest(url);
+    if (!isHls && !isYt) return response;
+
+    if (!contentReady) return response;
+
+    const text = await response.clone().text();
+
+    let result = null;
+    if (isHls && isPlaylistText(text)) {
+      result = await askContent('PROCESS_TEXT', { url, text, kind: 'hls' });
+    } else if (isYt && isLikelyJsonPlayerResponse(text)) {
+      result = await askContent('PROCESS_TEXT', { url, text, kind: 'youtube' });
+    }
+
+    if (result && result.changed && typeof result.text === 'string') {
+      console.debug('[rustadblock] Cleaned response for', url.slice(0, 80));
+      return cloneResponseWithText(response, result.text);
+    }
+  } catch (e) {
+    console.debug('[rustadblock] Response filtering skipped:', e);
   }
 
-  // If content script is not ready, just let the request through.
-  if (!contentReady) {
-    return originalFetch.apply(this, arguments);
-  }
-
-  // Create an AbortController for this request.
-  const abortController = new AbortController();
-  const requestId = nextRequestId++;
-  requestRegistry.set(requestId, { abortController });
-
-  // Merge the AbortController signal with any existing signal.
-  const signal = mergeSignals(init?.signal, abortController.signal);
-  const patchedInit = { ...init, signal };
-
-  // Notify the content script (which will call WASM).
-  window.postMessage({
-    source: MSG_SOURCE,
-    type: 'FETCH_INTERCEPT',
-    payload: { url, requestId },
-  }, '*');
-
-  // Start the actual fetch. If the content script tells us to block,
-  // the AbortController will fire and this returns a rejected Promise.
-  return originalFetch.call(this, input, patchedInit);
+  return response;
 };
 
-function mergeSignals(existing, newSignal) {
-  if (!existing) return newSignal;
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  if (existing.aborted) {
-    controller.abort();
-  } else {
-    existing.addEventListener('abort', abort, { once: true });
-  }
-  newSignal.addEventListener('abort', abort, { once: true });
-  return controller.signal;
-}
-
-// ── XMLHttpRequest hook ─────────────────────────────────────────────────
-
-const xhrRegistry = new Map(); // xhrId → { xhr }
-let nextXhrId = 1;
-
-const OriginalXHR = window.XMLHttpRequest;
-
-function PatchedXHR() {
-  const xhr = new OriginalXHR();
-  const xhrId = nextXhrId++;
-
-  // Store the original open/send for later interception.
-  let originalOpen = xhr.open;
-  let originalSend = xhr.send;
-  let interceptedUrl = null;
-
-  // Patch open() to capture the URL.
-  xhr.open = function (method, url, ...args) {
-    interceptedUrl = url;
-    xhrRegistry.set(xhrId, { xhr });
-    return originalOpen.apply(this, [method, url, ...args]);
-  };
-
-  // Patch send() to intercept before the request is fired.
-  xhr.send = function (body) {
-    if (contentReady && interceptedUrl) {
-      window.postMessage({
-        source: MSG_SOURCE,
-        type: 'XSRF_INTERCEPT',
-        payload: { url: interceptedUrl, xhrId },
-      }, '*');
-    }
-    return originalSend.apply(this, [body]);
-  };
-
-  return xhr;
-}
-
-PatchedXHR.prototype = OriginalXHR.prototype;
-// Forward static properties.
-PatchedXHR.UNSENT       = OriginalXHR.UNSENT;
-PatchedXHR.OPENED      = OriginalXHR.OPENED;
-PatchedXHR.HEADERS_RECEIVED = OriginalXHR.HEADERS_RECEIVED;
-PatchedXHR.LOADING     = OriginalXHR.LOADING;
-PatchedXHR.DONE        = OriginalXHR.DONE;
-
-window.XMLHttpRequest = PatchedXHR;
-
-// ── YouTube player response hook ───────────────────────────────────────
-
-// YouTube inlines `ytInitialPlayerResponse` in a <script> tag.
-// We intercept its processing by hooking the mutation observer on
-// the player element.
-const ytMsgRegistry = new Map();
-let nextYtMsgId = 1;
-
-function interceptYouTubePlayer() {
-  // Watch for the ytcfg / ytInitialPlayerResponse assignment.
-  const observer = new MutationObserver((mutations) => {
-    for (const mutation of mutations) {
-      for (const node of mutation.addedNodes) {
-        if (node.tagName === 'SCRIPT' && node.textContent?.includes('ytInitialPlayerResponse')) {
-          try {
-            const match = node.textContent.match(
-              /ytInitialPlayerResponse\s*=\s*(\{.*?\})\s*;/
-            );
-            if (match) {
-              const json = match[1];
-              const msgId = nextYtMsgId++;
-              ytMsgRegistry.set(msgId, json);
-
-              window.postMessage({
-                source: MSG_SOURCE,
-                type: 'YT_PLAYER_RESPONSE',
-                payload: { json, msgId },
-              }, '*');
-            }
-          } catch (e) {
-            // Parsing failed — let the original code run.
-            console.debug('[rustadblock-injected] YT parse error:', e);
-          }
-        }
-      }
-    }
+// Keep the native toString signature.
+try {
+  const nativeStr = Function.prototype.toString.call(originalFetch);
+  Object.defineProperty(window.fetch, 'toString', {
+    value: () => nativeStr,
   });
+} catch (_) {}
 
-  observer.observe(document.documentElement, {
-    childList: true,
-    subtree: true,
-  });
-}
+// ── Initialize ─────────────────────────────────────────────────────────────
 
-function handleYouTubeCleanResponse(payload) {
-  const { msgId, json: cleanJson } = payload;
-  // Replace the ad-laden JSON in the page with the clean version.
-  // This prevents the player from ever seeing the ad data.
-  // In production, we would need to patch the script node's textContent
-  // before YouTube's JS parses it.
-  console.debug('[rustadblock-injected] YT player response cleaned, ad fields removed');
-}
+(() => {
+  blockNotificationPermission();
+  blockWindowOpen();
 
-// ── HLS playlist hook (Twitch, Amazon) ─────────────────────────────────
+  // YouTube trap: install on any page (harmless elsewhere) so it also covers
+  // embedded players before their scripts run.
+  trapYouTubePlayerResponse();
 
-const hlsMsgRegistry = new Map();
-let nextHlsMsgId = 1;
-
-/**
- * Hook fetch() to intercept .m3u8 playlist requests.
- *
- * Twitch and Amazon use m3u8 playlists for video delivery.
- * The ad segments are stitched into the playlist itself.
- * We intercept the playlist response and strip ad segments before
- * the video player (hls.js) parses it.
- */
-function hookHlsPlaylist() {
-  // We piggy-back on the fetch hook we already set up.
-  // If a URL looks like an HLS playlist, we flag it for special handling.
-  const originalFetchHook = window.fetch;
-
-  window.fetch = async function hlsAwareFetch(input, init) {
-    const result = await originalFetchHook.apply(this, arguments);
-
-    // Check if this is an HLS playlist response.
-    const url = typeof input === 'string' ? input
-              : input instanceof URL ? input.toString()
-              : input instanceof Request ? input.url
-              : null;
-
-    if (url && isHlsUrl(url) && result.ok) {
-      const text = await result.text();
-      const msgId = nextHlsMsgId++;
-      hlsMsgRegistry.set(msgId, text);
-
-      // Notify content script to process via WASM.
-      window.postMessage({
-        source: MSG_SOURCE,
-        type: 'HLS_PLAYLIST',
-        payload: { playlist: text, msgId, url },
-      }, '*');
-
-      // Return a new Response with the original text for now.
-      // When the clean response comes back, we'll swap it.
-      return new Response(text, {
-        status: result.status,
-        statusText: result.statusText,
-        headers: result.headers,
-      });
-    }
-
-    return result;
-  };
-}
-
-function isHlsUrl(url) {
-  const lower = url.toLowerCase();
-  return (
-    lower.includes('.m3u8') ||
-    lower.includes('manifest') ||
-    (lower.includes('twitch') && lower.includes('chunk')) ||
-    (lower.includes('amazon') && lower.includes('video'))
-  );
-}
-
-function handleHlsCleanResponse(payload) {
-  const { msgId, playlist: cleanPlaylist } = payload;
-  // The clean playlist is now available.
-  // In production, we would cache it and serve it on subsequent fetches.
-  console.debug('[rustadblock-injected] HLS playlist cleaned, ad segments removed');
-}
-
-// ── Initialize ─────────────────────────────────────────────────────────
-
-/**
- * Called when the script is injected.
- * Sets up all hooks and signals readiness to the content script.
- */
-function init() {
-  // Signal that we're alive.
-  window.postMessage({ source: MSG_SOURCE, type: 'PING' }, '*');
-
-  // Set up hooks based on the site.
-  const host = location.hostname;
-
-  if (host.includes('youtube')) {
-    interceptYouTubePlayer();
-  }
-
-  if (host.includes('twitch') || host.includes('amazon')) {
-    hookHlsPlaylist();
-  }
-
-  // Also always hook HLS for any site that might use it.
-  // (Low-cost: just checks if the URL looks like HLS.)
-}
-
-init();
+  // Tell content.js we're alive; it replies with READY.
+  try {
+    window.postMessage({ source: MSG_SOURCE, type: 'HELLO' }, '*');
+  } catch (_) {}
+})();

@@ -5,7 +5,7 @@
 //! - Brotli-compressed rule set handling
 //! - Rule hot-reload without page restart
 
-/// Parse a raw ad-block rule text into a list of patterns.
+/// Parse a raw ad-block rule text into a list of block patterns.
 ///
 /// For now this is a thin wrapper — the actual parsing lives in
 /// `lib.rs` (`AdBlockEngine::compile_rule`).

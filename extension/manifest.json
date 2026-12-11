@@ -2,36 +2,31 @@
   "manifest_version": 3,
   "name": "Rust Adblock",
   "version": "0.1.0",
-  "description": "Hafif, Rust-WASM tabanlı reklam engelleyici. Video içi reklamları (YouTube, Twitch, Amazon) dahil engeller.",
-
+  "description": "Lightweight Rust-WASM ad-blocker. Blocks embedded video ads on YouTube, Twitch, and Amazon Prime Video with minimal memory impact.",
   "icons": {
     "16": "assets/icon16.png",
     "48": "assets/icon48.png",
     "128": "assets/icon128.png"
   },
-
   "background": {
     "service_worker": "background.js"
   },
-
   "action": {
-    "default_title": "Rust Adblock — Etkin/Pasif",
+    "default_title": "Rust Adblock - On/Off",
     "default_icon": {
       "16": "assets/icon16.png",
       "48": "assets/icon48.png"
     }
   },
-
   "permissions": [
     "storage",
     "declarativeNetRequest",
+    "declarativeNetRequestFeedback",
     "alarms"
   ],
-
   "host_permissions": [
     "*://*/*"
   ],
-
   "content_scripts": [
     {
       "matches": [
@@ -83,20 +78,18 @@
       "world": "MAIN"
     }
   ],
-
   "web_accessible_resources": [
     {
       "resources": [
         "assets/adblock_engine.js",
         "assets/adblock_engine_bg.wasm"
       ],
-      "matches": ["*://*/*"]
+      "matches": ["<all_urls>"]
     }
   ],
-
   "options_page": "options.html",
-
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'"
-  }
+  },
+  "minimum_chrome_version": "109"
 }

@@ -15,7 +15,7 @@ tüm reklamları minimum RAM tüketimiyle engeller.
 2. "Geliştirici modunu" açın
 3. **Aşağıdaki butondan indir** ve paket ekleyin:
 
-[![Download Extension](https://img.shields.io/badge/📥-Download-Extensions-blue?logo=github&labelColor=555)](https://github.com/edge-rust-adblocker/rust-adblocker/releases/latest)
+[![Download Extension](https://img.shields.io/badge/📥-Download-Extensions-blue?logo=github&labelColor=555)](https://github.com/EbuCehil-dev/rust-adblocker-/releases/latest)
 
 ---
 
@@ -26,14 +26,14 @@ tüm reklamları minimum RAM tüketimiyle engeller.
 ```powershell
 # Sadece tek komutla kurun:
 cd $env:TEMP
-Invoke-WebRequest -Uri "https://github.com/edge-rust-adblocker/rust-adblocker/releases/latest/download/rust-adblock-extension.zip" -OutFile "adblock.zip"
+Invoke-WebRequest -Uri "https://github.com/EbuCehil-dev/rust-adblocker-/releases/latest/download/rust-adblock-extension.zip" -OutFile "adblock.zip"
 Expand-Archive -Path "adblock.zip" -DestinationPath "rust-adblock" -Force
 start chrome "chrome://extensions/" # Klasör seçin
 ```
 
 ### Manuel kurulum:
 
-1. ZIP dosyasını indir: https://github.com/edge-rust-adblocker/rust-adblocker/releases/latest
+1. ZIP dosyasını indir: https://github.com/EbuCehil-dev/rust-adblocker-/releases/latest
 2. İçeriği çıkar
 3. `extension/` klasörünü chrome://extensions/ üzerinden "Paket ekle"
 
@@ -180,7 +180,7 @@ node build.mjs
 
 ## 📫 İletişim
 
-- **GitHub Issues**: https://github.com/edge-rust-adblocker/rust-adblocker/issues
+- **GitHub Issues**: https://github.com/EbuCehil-dev/rust-adblocker-/issues
 - **Sorun**: YouTube video aç → reklam segmentleri atlanır
 - **Sorun**: Twitch live kanal aç → SSAI ad'lar temizlenir
 - **Sorun**: Normal site → WASM yüklenmez, RAM sabittir

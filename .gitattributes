@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.rs text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.json text eol=lf
+*.html text eol=lf
+*.md text eol=lf
+
+.wasm binary
+*.wasm binary

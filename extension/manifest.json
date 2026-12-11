@@ -1,0 +1,102 @@
+{
+  "manifest_version": 3,
+  "name": "Rust Adblock",
+  "version": "0.1.0",
+  "description": "Hafif, Rust-WASM tabanlı reklam engelleyici. Video içi reklamları (YouTube, Twitch, Amazon) dahil engeller.",
+
+  "icons": {
+    "16": "assets/icon16.png",
+    "48": "assets/icon48.png",
+    "128": "assets/icon128.png"
+  },
+
+  "background": {
+    "service_worker": "background.js"
+  },
+
+  "action": {
+    "default_title": "Rust Adblock — Etkin/Pasif",
+    "default_icon": {
+      "16": "assets/icon16.png",
+      "48": "assets/icon48.png"
+    }
+  },
+
+  "permissions": [
+    "storage",
+    "declarativeNetRequest",
+    "alarms"
+  ],
+
+  "host_permissions": [
+    "*://*/*"
+  ],
+
+  "content_scripts": [
+    {
+      "matches": [
+        "*://youtube.com/*",
+        "*://www.youtube.com/*",
+        "*://m.youtube.com/*",
+        "*://music.youtube.com/*",
+        "*://twitch.tv/*",
+        "*://www.twitch.tv/*",
+        "*://m.twitch.tv/*",
+        "*://amazon.com/*",
+        "*://www.amazon.com/*",
+        "*://amazon.co.jp/*",
+        "*://www.amazon.co.jp/*",
+        "*://amazon.de/*",
+        "*://www.amazon.de/*",
+        "*://amazon.co.uk/*",
+        "*://www.amazon.co.uk/*",
+        "*://primevideo.com/*",
+        "*://www.primevideo.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "*://youtube.com/*",
+        "*://www.youtube.com/*",
+        "*://m.youtube.com/*",
+        "*://music.youtube.com/*",
+        "*://twitch.tv/*",
+        "*://www.twitch.tv/*",
+        "*://m.twitch.tv/*",
+        "*://amazon.com/*",
+        "*://www.amazon.com/*",
+        "*://amazon.co.jp/*",
+        "*://www.amazon.co.jp/*",
+        "*://amazon.de/*",
+        "*://www.amazon.de/*",
+        "*://amazon.co.uk/*",
+        "*://www.amazon.co.uk/*",
+        "*://primevideo.com/*",
+        "*://www.primevideo.com/*"
+      ],
+      "js": ["injected.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    }
+  ],
+
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "assets/adblock_engine.js",
+        "assets/adblock_engine_bg.wasm"
+      ],
+      "matches": ["*://*/*"]
+    }
+  ],
+
+  "options_page": "options.html",
+
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  }
+}
